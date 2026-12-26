@@ -1,8 +1,7 @@
 import { createEngine, DEFAULTS, optionsFor } from './engine.js';
 import { bindPresetRandom, randomScope } from './fixed-random.js';
 import { parseUsage } from './usage.js';
-import { installTransport, isGpt } from './transport.js';
-import { responsesUrl } from './responses.js';
+import { installTransport } from './transport.js';
 
 const MODULE = 'hiyashi_cache';
 const FOLDER = 'third-party/' + new URL('.', import.meta.url).pathname.split('/').at(-2);
@@ -11,7 +10,6 @@ let root;
 let pending;
 let transport;
 let lastView;
-let lastKeyHost;
 let active = false;
 let macroRegistered = false;
 const subscriptions = [];
@@ -41,42 +39,14 @@ function identity(provider) {
 function explain(code) {
     const { t } = context();
     const text = {
-        version: t`GPT Responses requires SillyTavern 1.20.1 or newer.`,
-        key: t`Save a key for this host in ST Prompt Cache.`,
+        server: t`Install the ST Prompt Cache server plugin and restart SillyTavern for GPT Responses.`,
+        connection: t`Check your active SillyTavern connection and saved key, then try again.`,
         url: t`Check the API root and use HTTPS.`,
         changed: t`The connection changed. Send the message again.`,
         multiple: t`Set the number of responses to 1.`,
         responses: t`Check the Responses endpoint and model.`,
     };
     return text[code];
-}
-
-function keyButton(data) {
-    if (!root) return;
-    const box = root.querySelector('[data-field="provider"]');
-    const ctx = context();
-    const settings = data || ctx.chatCompletionSettings;
-    const source = settings.chat_completion_source;
-    const model = data?.model || (source === 'custom' ? settings.custom_model : ctx.getChatCompletionModel?.(settings));
-    const gpt = isGpt(model) && ['openai', 'openrouter', 'custom'].includes(source);
-    box.hidden = !gpt;
-    if (!gpt) return;
-    let url;
-    try { url = responsesUrl(settings); } catch {
-        box.textContent = explain('url');
-        lastKeyHost = null;
-        return;
-    }
-    if (!ctx.providerRequests?.createKeyButton) {
-        box.textContent = explain('version');
-        return;
-    }
-    const host = new URL(url).host;
-    if (lastKeyHost === host) return;
-    lastKeyHost = host;
-    const label = document.createElement('small');
-    label.textContent = 'Responses · ' + host;
-    box.replaceChildren(label, ctx.providerRequests.createKeyButton(url));
 }
 
 function draw(result, model, status) {
@@ -122,7 +92,6 @@ function draw(result, model, status) {
 function idle() {
     pending = null;
     lastView = null;
-    keyButton();
     if (root) {
         root.querySelector('[data-action="reroll"]').disabled = !settings()?.enabled || !settings()?.fixedRandom || !context().getCurrentChatId();
         root.querySelector('[data-field="usage-input"]').value = '';
@@ -157,7 +126,6 @@ function prepare(data, meta) {
         transport.tag(data, plan.result, showUsage(plan.result, background));
         if (background) return;
         lastView = plan.result;
-        keyButton({ ...data, model: plan.result.model });
         pending = {
             chat: current.chat,
             model: plan.result.model,
@@ -247,7 +215,7 @@ export async function activate() {
     active = true;
     const ctx = context();
     const { eventSource, eventTypes, extensionSettings } = ctx;
-    transport = installTransport(globalThis, context, explain);
+    transport = installTransport(globalThis, explain);
     const stored = extensionSettings[MODULE];
     if (!macroRegistered && ctx.macros?.envBuilder?.registerProvider) {
         ctx.macros.envBuilder.registerProvider(env => {
@@ -273,15 +241,12 @@ export async function activate() {
     listen(eventTypes.GENERATION_STOPPED, cancel);
     listen(eventTypes.GENERATION_ENDED, end);
     listen(eventTypes.CHAT_CHANGED, reset);
-    listen(eventTypes.CHATCOMPLETION_SOURCE_CHANGED, () => keyButton());
-    listen(eventTypes.CHATCOMPLETION_MODEL_CHANGED, () => keyButton());
     const html = await ctx.renderExtensionTemplateAsync(FOLDER, 'settings');
     if (!active) return;
     const panel = document.querySelector('#extensions_settings2') || document.querySelector('#extensions_settings');
     panel.insertAdjacentHTML('beforeend', html);
     root = panel.querySelector('#' + MODULE);
     root.addEventListener('change', change);
-    root.querySelector('.inline-drawer-toggle').addEventListener('click', () => keyButton());
     root.querySelector('[data-action="clear"]').addEventListener('click', reset);
     root.querySelector('[data-action="reroll"]').addEventListener('click', () => {
         const scope = randomScope(context(), settings());
@@ -309,7 +274,6 @@ export function disable() {
     root = null;
     engine.clear();
     transport?.close();
-    lastKeyHost = null;
     lastView = null;
 }
 

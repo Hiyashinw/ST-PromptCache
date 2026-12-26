@@ -5,8 +5,8 @@
  */
 export function responsesUrl(data) {
     const raw = data.chat_completion_source === 'custom' ? data.custom_url
-        : data.reverse_proxy || (data.chat_completion_source === 'openrouter'
-            ? 'https://openrouter.ai/api/v1' : 'https://api.openai.com/v1');
+        : data.chat_completion_source === 'openrouter' ? 'https://openrouter.ai/api/v1'
+            : data.reverse_proxy || 'https://api.openai.com/v1';
     const url = new URL(raw);
     if (url.username || url.password || url.search || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new TypeError('Invalid API root');
     if (url.protocol !== 'https:' && !['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)) throw new TypeError('HTTPS required');
@@ -297,27 +297,26 @@ function chatStream(events) {
 }
 
 /**
- * Use the host's keyed provider API. The browser never receives the API key.
- * @param {object} provider SillyTavern providerRequests
- * @param {object} request Mapped request
+ * Adapt the authenticated response to the format expected by SillyTavern.
+ * @param {Response} result Authenticated response
+ * @param {object} body Mapped request body
  * @param {Function} onUsage Callback receiving only numeric usage fields
  * @returns {Promise<Response>} Chat Completions response for the host
  */
-export async function sendResponses(provider, request, onUsage) {
-    const result = await provider.send(request);
+export async function adaptResponse(result, body, onUsage) {
     if (!result.ok) {
         await result.text();
-        return Response.json({ error: { message: 'Responses API HTTP ' + result.status } }, { status: result.status });
+        return Response.json({ error: { message: 'Responses API HTTP ' + (result.headers.get('X-STPC-Status') || result.status) } }, { status: result.status });
     }
     const streamed = result.headers.get('content-type')?.includes('text/event-stream');
     if (!streamed) {
         const json = await result.json();
         if (json.usage) onUsage(json.usage);
-        if (!request.body.stream) return Response.json(toCompletion(json));
+        if (!body.stream) return Response.json(toCompletion(json));
         const events = json.choices ? [json] : [{ type: 'response.completed', response: json }];
         return new Response(chatStream(chatEvents(events, onUsage)), { headers: { 'Content-Type': 'text/event-stream' } });
     }
-    if (!request.body.stream) {
+    if (!body.stream) {
         for await (const event of readEvents(result.body)) {
             if (['response.completed', 'response.incomplete'].includes(event.type)) {
                 if (event.response?.usage) onUsage(event.response.usage);

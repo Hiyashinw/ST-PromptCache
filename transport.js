@@ -1,4 +1,4 @@
-import { readEvents, responseBody, responsesUrl, sendResponses } from './responses.js';
+import { readEvents, responseBody, responsesUrl, adaptResponse } from './responses.js';
 import { bodyParameters } from './engine.js';
 import { summarizeUsage } from './usage.js';
 
@@ -46,11 +46,10 @@ function isDestination(resource, root) {
  * The host provides the credential-bound, streaming transport but has no
  * per-generation endpoint selector. Preserve the existing fetch chain.
  * @param {object} host Browser window
- * @param {Function} getContext SillyTavern context accessor
  * @param {Function} explain Translate a local error code
  * @returns {{tag: Function, close: Function}} Per-request registration and teardown
  */
-export function installTransport(host, getContext, explain) {
+export function installTransport(host, explain) {
     const original = host.fetch;
     const tickets = new Map();
     let active = true;
@@ -60,7 +59,7 @@ export function installTransport(host, getContext, explain) {
         tickets.set(id, {
             model: result.model, points: result.points, developer: result.developer, update,
             source: data.chat_completion_source, endpoint: data.custom_url || data.reverse_proxy,
-            created: Date.now(),
+            binding: JSON.stringify([data.secret_id, data.custom_auth]), created: Date.now(),
         });
         if (tickets.size > MAX_PENDING) tickets.delete(tickets.keys().next().value);
         data[TAG] = id;
@@ -86,16 +85,23 @@ export function installTransport(host, getContext, explain) {
         if (model !== ticket.model || data.chat_completion_source !== ticket.source
             || (data.custom_url || data.reverse_proxy) !== ticket.endpoint) return fail('changed');
         if (isGpt(model) && ['custom', 'openai', 'openrouter'].includes(data.chat_completion_source)) {
-            const provider = getContext().providerRequests;
-            if (!provider?.send) return fail('version');
+            if (ticket.binding !== JSON.stringify([data.secret_id, data.custom_auth])) return fail('changed');
             if (Date.now() - ticket.created > 120000) return fail('changed');
             let url;
             try { url = responsesUrl(data); } catch { return fail('url'); }
-            if (!provider.hasKey(url)) return fail('key');
             if (data.n > 1) return fail('multiple');
             try {
                 const body = responseBody(data, { ...params, model, points: ticket.points, developer: ticket.developer });
-                return await sendResponses(provider, { url, body, signal: init.signal }, usage => {
+                const response = await original.call(this, '/api/plugins/st-prompt-cache/responses', {
+                    ...init, redirect: 'error',
+                    body: JSON.stringify({
+                        source: ticket.source, url, body, secret_id: data.secret_id,
+                        custom_auth: ticket.source === 'custom' ? data.custom_auth : undefined,
+                    }),
+                });
+                if (response.status === 404) return fail('server');
+                if (response.status === 409) return fail('connection');
+                return await adaptResponse(response, body, usage => {
                     const counts = summarizeUsage(usage, { missingIsZero: true });
                     if (counts) update(counts);
                 });

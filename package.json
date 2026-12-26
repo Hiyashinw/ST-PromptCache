@@ -1,6 +1,6 @@
 {
     "name": "st-prompt-cache",
-    "version": "1.0.0",
+    "version": "1.0.1",
     "private": true,
     "description": "Prompt caching for SillyTavern Chat Completion",
     "type": "module",

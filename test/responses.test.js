@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { chatEvents, readEvents, responseBody, responsesUrl, sendResponses, toCompletion } from '../responses.js';
+import { chatEvents, readEvents, responseBody, responsesUrl, adaptResponse, toCompletion } from '../responses.js';
 import { installTransport, isGpt } from '../transport.js';
 import { createEngine, supportsGptBreakpoints } from '../engine.js';
 
@@ -126,7 +126,7 @@ test('final-only events, tool calls and refusals are preserved', async () => {
 test('truncated streams and provider errors are not silently accepted', async () => {
     await assert.rejects(collect(chatEvents(deltas.slice(0, 3))));
     await assert.rejects(collect(chatEvents([{ type: 'response.failed' }])));
-    const res = await sendResponses({ send: async () => new Response('private provider response', { status: 429 }) }, { body: base }, () => {});
+    const res = await adaptResponse(new Response('private provider response', { status: 429 }), base, () => {});
     assert.equal(res.status, 429);
     assert(!(await res.text()).includes('private'));
 });
@@ -134,8 +134,8 @@ test('truncated streams and provider errors are not silently accepted', async ()
 test('JSON and SSE responses are converted for both streaming preferences', async () => {
     for (const stream of [true, false]) {
         for (const useSse of [true, false]) {
-            const provider = { send: async () => useSse ? sse(deltas) : Response.json(result) };
-            const response = await sendResponses(provider, { body: { ...base, stream } }, () => {});
+            const upstream = useSse ? sse(deltas) : Response.json(result);
+            const response = await adaptResponse(upstream, { ...base, stream }, () => {});
             if (stream) {
                 const chunks = await collect(readEvents(response.body));
                 assert.equal(chunks.map(c => c.choices[0].delta.content).join(''), '好。');
@@ -147,10 +147,17 @@ test('JSON and SSE responses are converted for both streaming preferences', asyn
 test('transport only handles tagged local generations, restores the chain, forwards cancellation and never retries a failed request', async () => {
     const sent = [], untouched = [], metrics = [];
     const address = '/api/backends/chat-completions/generate';
-    const fetch = async (...args) => { untouched.push(args); return Response.json({}); };
+    let status = 200;
+    const fetch = async (url, init) => {
+        if (url !== '/api/plugins/st-prompt-cache/responses') {
+            untouched.push([url, init]);
+            return Response.json({});
+        }
+        sent.push({ ...JSON.parse(init.body), signal: init.signal });
+        return status === 200 ? sse(deltas) : new Response(null, { status });
+    };
     const host = { crypto: globalThis.crypto, location: new URL('http://localhost:8000/'), fetch };
-    const providerRequests = { hasKey: () => true, send: async r => { sent.push(r); return sse(deltas); } };
-    const transport = installTransport(host, () => ({ providerRequests }), key => key);
+    const transport = installTransport(host, key => key);
     const data = structuredClone(base);
     const controller = new AbortController();
     const send = url => host.fetch(url, { method: 'POST', signal: controller.signal, body: JSON.stringify(data) });
@@ -165,10 +172,18 @@ test('transport only handles tagged local generations, restores the chain, forwa
     assert.equal(sent[0].signal, controller.signal);
     assert.equal(untouched.length, 3);
     assert.equal(metrics[0].ratio, 0.5);
-    providerRequests.hasKey = () => false;
+    assert.equal(sent[0].source, 'custom');
+    assert.equal(sent[0].body.store, false);
+    status = 404;
     transport.tag(data, { model: data.model }, () => {});
+    assert.equal((await (await send(address)).json()).error.message, 'server');
+    status = 409;
+    transport.tag(data, { model: data.model }, () => {});
+    assert.equal((await (await send(address)).json()).error.message, 'connection');
+    transport.tag(data, { model: data.model }, () => {});
+    data.secret_id = 'another';
     assert.equal((await send(address)).status, 400);
-    assert.equal(sent.length, 1);
+    assert.equal(sent.length, 3);
     assert.equal(untouched.length, 3);
     transport.close();
     assert.equal(host.fetch, fetch);
