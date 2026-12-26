@@ -1,0 +1,23 @@
+{
+    "display_name": "ST Prompt Cache",
+    "loading_order": 99000,
+    "js": "index.js",
+    "css": "style.css",
+    "author": "Hiyashinw",
+    "version": "1.0.0",
+    "homePage": "https://github.com/Hiyashinw/ST-PromptCache",
+    "minimum_client_version": "1.18.0",
+    "auto_update": false,
+    "requires": [],
+    "optional": [],
+    "dependencies": [],
+    "hooks": {
+        "activate": "activate",
+        "disable": "disable",
+        "delete": "clean",
+        "clean": "clean"
+    },
+    "i18n": {
+        "zh-cn": "i18n/zh-cn.json"
+    }
+}

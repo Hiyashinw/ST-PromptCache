@@ -1,0 +1,107 @@
+<div id="hiyashi_cache" class="extension_container">
+    <div class="inline-drawer">
+        <div class="inline-drawer-toggle inline-drawer-header">
+            <b>ST Prompt Cache</b>
+            <div class="inline-drawer-icon fa-solid fa-circle-chevron-down down"></div>
+        </div>
+        <div class="inline-drawer-content">
+            <div class="stpc-stack">
+                <label class="checkbox_label">
+                    <input type="checkbox" data-option="enabled">
+                    <span data-i18n="Enable prompt caching">Enable prompt caching</span>
+                </label>
+                <div class="stpc-line">
+                    <label class="checkbox_label">
+                        <input type="checkbox" data-option="fixedRandom">
+                        <span data-i18n="Fix random values">Fix random values</span>
+                    </label>
+                    <button type="button" class="menu_button interactable" data-action="reroll" data-i18n="Reroll this chat">Reroll this chat</button>
+                </div>
+                <small data-i18n="Keep preset random and roll results stable within each chat.">Keep preset random and roll results stable within each chat.</small>
+                <small class="stpc-warning" data-field="macro-warning" hidden data-i18n="Enable the new macro engine for fixed random values.">Enable the new macro engine for fixed random values.</small>
+                <div class="stpc-line" data-field="provider" hidden></div>
+                <section class="stpc-card" aria-live="polite">
+                    <div class="stpc-line"><strong data-field="model"></strong><span data-field="state"></span></div>
+                    <div class="stpc-line"><span data-i18n="Cache hit rate">Cache hit rate</span><b data-field="usage">—</b></div>
+                    <div class="stpc-line"><span data-i18n="Matching prefix">Matching prefix</span><b data-field="prefix">—</b></div>
+                    <progress max="100" value="0" data-field="meter" aria-label="Matching prefix" data-i18n="[aria-label]Matching prefix"></progress>
+                    <small data-i18n="Compares text in complete messages with the previous request.">Compares text in complete messages with the previous request.</small>
+                    <div class="stpc-line"><span data-i18n="Cache points">Cache points</span><span data-field="points">—</span></div>
+                    <small data-field="action"></small>
+                    <small class="stpc-warning" data-field="warning" hidden></small>
+                </section>
+                <label>
+                    <span data-i18n="Custom API policy">Custom API policy</span>
+                    <select data-option="mode" class="text_pole">
+                        <option value="auto" data-i18n="Detect from model">Detect from model</option>
+                        <option value="claude" data-i18n="Claude cache points">Claude cache points</option>
+                        <option value="gpt" data-i18n="GPT cache key">GPT cache key</option>
+                        <option value="implicit" data-i18n="Provider caching">Provider caching</option>
+                        <option value="manual" data-i18n="Markers only">Markers only</option>
+                    </select>
+                </label>
+                <details>
+                    <summary data-i18n="Cache settings">Cache settings</summary>
+                    <div class="stpc-stack stpc-details">
+                        <label>
+                            <span data-i18n="Claude strategy">Claude strategy</span>
+                            <select class="text_pole" data-option="strategy">
+                                <option value="adaptive" data-i18n="Stable prefix">Stable prefix</option>
+                                <option value="rolling" data-i18n="Rolling anchors">Rolling anchors</option>
+                                <option value="single" data-i18n="Single anchor">Single anchor</option>
+                            </select>
+                        </label>
+                        <label>
+                            <span data-i18n="Cache duration">Cache duration</span>
+                            <select class="text_pole" data-option="ttl">
+                                <option value="auto" data-i18n="Provider default">Provider default</option>
+                                <option value="5m" data-i18n="5 minutes">5 minutes</option>
+                                <option value="1h" data-i18n="1 hour">1 hour</option>
+                                <option value="manual" data-i18n="Use marker duration">Use marker duration</option>
+                            </select>
+                        </label>
+                        <small data-i18n="One-hour cache writes may cost more.">One-hour cache writes may cost more.</small>
+                        <label class="stpc-line">
+                            <span data-i18n="Skip recent assistant replies">Skip recent assistant replies</span>
+                            <input type="number" class="text_pole" min="0" max="5" step="1" data-option="reserve">
+                        </label>
+                        <label class="checkbox_label">
+                            <input type="checkbox" data-option="routeKey">
+                            <span data-i18n="Send a GPT cache key per chat">Send a GPT cache key per chat</span>
+                        </label>
+                        <label class="checkbox_label">
+                            <input type="checkbox" data-option="developer">
+                            <span data-i18n="Send the first system message as developer on GPT-5 and later">Send the first system message as developer on GPT-5 and later</span>
+                        </label>
+                        <label class="checkbox_label">
+                            <input type="checkbox" data-option="gptBreakpoints">
+                            <span data-i18n="Explicit cache points for supported GPT models">Explicit cache points for supported GPT models</span>
+                        </label>
+                        <label class="checkbox_label">
+                            <input type="checkbox" data-option="keepTurns">
+                            <span data-i18n="Keep recent GPT turn formatting">Keep recent GPT turn formatting</span>
+                        </label>
+                        <small data-i18n="May retain previous instructions for up to 8 turns.">May retain previous instructions for up to 8 turns.</small>
+                        <div class="stpc-markers">
+                            <code>[[CACHE_BREAK]]</code><code>[[CACHE_BREAK_SHORT]]</code>
+                        </div>
+                        <button type="button" class="menu_button interactable" data-action="clear" data-i18n="Reset local history">Reset local history</button>
+                    </div>
+                </details>
+                <details>
+                    <summary data-i18n="Calculate cache hit rate">Calculate cache hit rate</summary>
+                    <div class="stpc-stack stpc-details">
+                        <label>
+                            <span data-i18n="Paste the provider’s usage JSON">Paste the provider’s usage JSON</span>
+                            <textarea rows="3" class="text_pole" data-field="usage-input" maxlength="65536" autocomplete="off" spellcheck="false"></textarea>
+                        </label>
+                        <div class="stpc-line">
+                            <button type="button" class="menu_button interactable" data-action="usage" data-i18n="Calculate">Calculate</button>
+                            <output data-field="usage-result" aria-live="polite"></output>
+                        </div>
+                    </div>
+                </details>
+            </div>
+        </div>
+    </div>
+</div>

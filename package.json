@@ -1,0 +1,14 @@
+{
+    "name": "st-prompt-cache",
+    "version": "1.0.0",
+    "private": true,
+    "description": "Prompt caching for SillyTavern Chat Completion",
+    "type": "module",
+    "author": "Hiyashinw",
+    "license": "MIT",
+    "repository": "github:Hiyashinw/ST-PromptCache",
+    "scripts": {
+        "test": "node --import ./test/host.js --test test/*.test.js"
+    },
+    "engines": { "node": ">=20.6.0" }
+}

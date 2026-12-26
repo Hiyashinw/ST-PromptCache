@@ -1,0 +1,14 @@
+node_modules/
+.env*
+*.log
+*.jsonl
+*.zip
+.DS_Store
+coverage/
+test-results/
+private/
+*.local
+*.pem
+*.key
+settings.json
+secrets.json
