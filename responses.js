@@ -8,7 +8,7 @@ export function responsesUrl(data) {
         : data.chat_completion_source === 'openrouter' ? 'https://openrouter.ai/api/v1'
             : data.reverse_proxy || 'https://api.openai.com/v1';
     const url = new URL(raw);
-    if (url.username || url.password || url.search || url.hash || !['https:', 'http:'].includes(url.protocol)) throw new TypeError('Invalid API root');
+    if (url.username || url.password || /[?#]/.test(url.href) || !['https:', 'http:'].includes(url.protocol)) throw new TypeError('Invalid API root');
     if (url.protocol !== 'https:' && !['127.0.0.1', '[::1]', 'localhost'].includes(url.hostname)) throw new TypeError('HTTPS required');
     const path = url.pathname.replace(/\/+$/, '').replace(/\/(chat\/completions|responses)$/i, '');
     url.pathname = (path || '/v1') + '/responses';
@@ -296,6 +296,32 @@ function chatStream(events) {
     });
 }
 
+// The native generation route forwards the bytes without the upstream Content-Type.
+// Inspect just the first non-whitespace character, never buffer an entire SSE stream.
+async function isEventStream(result) {
+    const type = result.headers.get('content-type')?.toLowerCase() || '';
+    if (type.includes('text/event-stream')) return true;
+    if (type.includes('json') || !result.body) return false;
+    const reader = result.clone().body.getReader();
+    const decoder = new TextDecoder();
+    try {
+        let length = 0;
+        while (length < 8192) {
+            const { value, done } = await reader.read();
+            if (done) break;
+            length += value.length;
+            const first = decoder.decode(value.subarray(0, 8192), { stream: true }).trimStart()[0];
+            if (first) return first !== '{' && first !== '[';
+        }
+        throw new Error('Empty Responses stream');
+    } finally {
+        // The other branch must remain readable. Awaiting a tee cancellation
+        // would block until both branches have finished.
+        reader.cancel().catch(() => undefined);
+        reader.releaseLock();
+    }
+}
+
 /**
  * Adapt the authenticated response to the format expected by SillyTavern.
  * @param {Response} result Authenticated response
@@ -305,14 +331,17 @@ function chatStream(events) {
  */
 export async function adaptResponse(result, body, onUsage) {
     if (!result.ok) {
-        await result.text();
-        return Response.json({ error: { message: 'Responses API HTTP ' + (result.headers.get('X-STPC-Status') || result.status) } }, { status: result.status });
+        await result.body?.cancel().catch(() => undefined);
+        const status = result.status === 400 && result.statusText === 'Unauthorized' ? 401 : result.status;
+        return Response.json({ error: { message: 'Responses API HTTP ' + status } }, { status: result.status });
     }
-    const streamed = result.headers.get('content-type')?.includes('text/event-stream');
+    const streamed = await isEventStream(result);
     if (!streamed) {
         const json = await result.json();
-        if (json.usage) onUsage(json.usage);
-        if (!body.stream) return Response.json(toCompletion(json));
+        if (!body.stream) {
+            if (json.usage) onUsage(json.usage);
+            return Response.json(toCompletion(json));
+        }
         const events = json.choices ? [json] : [{ type: 'response.completed', response: json }];
         return new Response(chatStream(chatEvents(events, onUsage)), { headers: { 'Content-Type': 'text/event-stream' } });
     }

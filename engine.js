@@ -114,27 +114,27 @@ export function bodyParameters(data) {
     const custom = data.chat_completion_source === 'custom';
     const raw = custom ? data.custom_include_body : data.additional_parameters?.include_body;
     const exclude = custom ? data.custom_exclude_body : data.additional_parameters?.exclude_body;
+    let invalid = false;
     const parse = text => {
-        if (!text?.trim()) return null;
-        return globalThis.SillyTavern.libs.yaml.parse(text, { maxAliasCount: 50 });
+        try {
+            if (!text?.trim()) return null;
+            return globalThis.SillyTavern.libs.yaml.parse(text, { maxAliasCount: 50 });
+        } catch {
+            // Match Tavern's independent parsing of the include and exclude fields.
+            invalid = true;
+            return null;
+        }
     };
-    try {
-        const inc = parse(raw);
-        const items = (Array.isArray(inc) ? inc : [inc]).filter(isObject);
-        const exc = parse(exclude);
-        const removed = new Set(Array.isArray(exc) ? exc : isObject(exc) ? Object.keys(exc) : [exc]);
-        return {
-            custom,
-            items,
-            removed: [...removed],
-            model: items.findLast(obj => Object.hasOwn(obj, 'model'))?.model,
-            has: key => items.some(obj => Object.hasOwn(obj, key)) || removed.has(key),
-            invalid: false,
-        };
-    } catch {
-        // A malformed user YAML mapping must not be silently replaced.
-        return { custom, invalid: true, items: [], has: () => false };
-    }
+    const inc = parse(raw);
+    const items = (Array.isArray(inc) ? inc : [inc]).filter(isObject);
+    const exc = parse(exclude);
+    const removed = new Set(Array.isArray(exc) ? exc : isObject(exc) ? Object.keys(exc) : [exc]);
+    return {
+        custom, items, invalid,
+        removed: [...removed],
+        model: items.findLast(obj => Object.hasOwn(obj, 'model'))?.model,
+        has: key => items.some(obj => Object.hasOwn(obj, key)) || removed.has(key),
+    };
 }
 
 function bodyPatch(data, params, additions) {
@@ -366,6 +366,11 @@ export function createEngine() {
         const next = { history: retained?.history, fingerprints: current.fingerprints, tools: current.tools, points, serial, time: now };
         const result = { developer: options.developer && /^gpt-(?:[5-9]|[1-9]\d+)(?:\.|-|$)/i.test(String(data.model).split('/').pop()), retained: retained?.retained || 0, model: data.model, policy, action, points, match, count: data.messages.length, marked, yamlInvalid: params.invalid };
         // Do not retain the planned request (or its text) while waiting for the stream.
+        // Keep malformed YAML intact for the settings warning. A Responses
+        // request can still use a chat key without overwriting the user's text.
+        if (policy === 'gpt' && options.routeKey && params.invalid && !collision && !params.has('prompt_cache_key')) {
+            result.fallbackKey = data.prompt_cache_key || 'stpc-' + scope.slice(0, 40);
+        }
         return { patch, result, commit: commitOnce(scope, next, token, statePlan?._statePlan) };
     }
     function commitOnce(scope, next, token, legacy) {

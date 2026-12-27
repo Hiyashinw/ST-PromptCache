@@ -149,7 +149,7 @@ test('transport only handles tagged local generations, restores the chain, forwa
     const address = '/api/backends/chat-completions/generate';
     let status = 200;
     const fetch = async (url, init) => {
-        if (url !== '/api/plugins/st-prompt-cache/responses') {
+        if (url !== address || !JSON.parse(init.body).custom_url?.endsWith('/responses#')) {
             untouched.push([url, init]);
             return Response.json({});
         }
@@ -157,7 +157,7 @@ test('transport only handles tagged local generations, restores the chain, forwa
         return status === 200 ? sse(deltas) : new Response(null, { status });
     };
     const host = { crypto: globalThis.crypto, location: new URL('http://localhost:8000/'), fetch };
-    const transport = installTransport(host, key => key);
+    const transport = installTransport(host, key => key, () => ({ settings: base, modern: true, state: {} }));
     const data = structuredClone(base);
     const controller = new AbortController();
     const send = url => host.fetch(url, { method: 'POST', signal: controller.signal, body: JSON.stringify(data) });
@@ -168,18 +168,19 @@ test('transport only handles tagged local generations, restores the chain, forwa
     const response = await send(address);
     await response.text();
     assert.equal(sent.length, 1);
-    assert.equal(sent[0].url, 'https://example.invalid/v1/responses');
+    assert.equal(sent[0].custom_url, 'https://example.invalid/v1/responses#');
     assert.equal(sent[0].signal, controller.signal);
     assert.equal(untouched.length, 3);
     assert.equal(metrics[0].ratio, 0.5);
-    assert.equal(sent[0].source, 'custom');
-    assert.equal(sent[0].body.store, false);
+    assert.equal(sent[0].chat_completion_source, 'custom');
+    assert.equal(JSON.parse(sent[0].custom_include_body).store, false);
+    assert.equal((await (await send(address)).json()).error.message, 'changed');
     status = 404;
     transport.tag(data, { model: data.model }, () => {});
-    assert.equal((await (await send(address)).json()).error.message, 'server');
+    assert.equal((await (await send(address)).json()).error.message, 'Responses API HTTP 404');
     status = 409;
     transport.tag(data, { model: data.model }, () => {});
-    assert.equal((await (await send(address)).json()).error.message, 'connection');
+    assert.equal((await (await send(address)).json()).error.message, 'Responses API HTTP 409');
     transport.tag(data, { model: data.model }, () => {});
     data.secret_id = 'another';
     assert.equal((await send(address)).status, 400);
@@ -187,4 +188,84 @@ test('transport only handles tagged local generations, restores the chain, forwa
     assert.equal(untouched.length, 3);
     transport.close();
     assert.equal(host.fetch, fetch);
+});
+
+test('headerless native replies preserve split UTF-8 SSE, JSON, comments and exactly one usage update', async () => {
+    for (const stream of [false, true]) {
+        for (const raw of [JSON.stringify(result), ': keep-alive\r\n\r\n' + await sse(deltas).text()]) {
+            const bytes = new TextEncoder().encode('\uFEFF \n' + raw);
+            let i = 0;
+            const reply = new Response(new ReadableStream({
+                pull(controller) {
+                    if (i === bytes.length) controller.close();
+                    else controller.enqueue(bytes.slice(i, ++i));
+                },
+            }));
+            const counts = [];
+            const adapted = await adaptResponse(reply, { ...base, stream }, u => counts.push(u));
+            const value = stream ? (await collect(readEvents(adapted.body))).map(c => c.choices[0].delta.content).join('')
+                : (await adapted.json()).choices[0].message.content;
+            assert.equal(value, '好。');
+            assert.deepEqual(counts, [usage]);
+        }
+    }
+});
+
+test('ambiguous or missing bodies do not silently become successful responses', async () => {
+    for (const raw of ['', ' '.repeat(8193)]) {
+        await assert.rejects(adaptResponse(new Response(raw), base, () => {}));
+    }
+    const reply = await adaptResponse(new Response('private', { status: 400, statusText: 'Unauthorized' }), base, () => {});
+    assert.equal(reply.status, 400);
+    assert.equal((await reply.json()).error.message, 'Responses API HTTP 401');
+});
+
+test('changed connection, multiple candidates and cancellation stop before payment', async () => {
+    let calls = 0;
+    const host = { crypto: globalThis.crypto, location: new URL('http://localhost:8000/'), fetch: () => { calls++; } };
+    const address = '/api/backends/chat-completions/generate';
+    const settings = { ...base };
+    const transport = installTransport(host, code => code, () => ({ settings, state: {}, modern: true }));
+    const run = async (extra, signal) => {
+        const data = { ...base, ...extra };
+        transport.tag(data, { model: data.model }, () => {});
+        const response = await host.fetch(address, { method: 'POST', body: JSON.stringify(data), signal });
+        return (await response.json()).error.message;
+    };
+    assert.equal(await run({ n: 2 }), 'multiple');
+    await assert.rejects(run({}, AbortSignal.abort()), { name: 'AbortError' });
+    settings.custom_url = 'https://other.invalid';
+    assert.equal(await run({}), 'changed');
+    assert.equal(calls, 0);
+    transport.close();
+});
+
+test('a malformed preset field leaves the valid field and chat key intact without mutating settings', async () => {
+    const sent = [];
+    const host = { crypto: globalThis.crypto, location: new URL('http://localhost:8000/'), fetch: async (url, init) => {
+        sent.push(JSON.parse(JSON.parse(init.body).custom_include_body));
+        return Response.json(result);
+    } };
+    const engine = createEngine();
+    const transport = installTransport(host, code => code, () => ({ settings: base, state: {}, modern: true }));
+    const run = async (include, exclude, routeKey = true) => {
+        const data = { ...base, stream: false, max_tokens: 512, custom_include_body: include, custom_exclude_body: exclude };
+        const plan = engine.prepare(data, { routeKey }, { chat: 'example' });
+        assert(plan.result.yamlInvalid);
+        assert.deepEqual(plan.patch, {});
+        transport.tag(data, plan.result, () => {});
+        const reply = await host.fetch('/api/backends/chat-completions/generate', { method: 'POST', body: JSON.stringify(data) });
+        assert.equal(reply.status, 200);
+        assert.equal(data.custom_include_body, include);
+        assert.equal(data.custom_exclude_body, exclude);
+        return sent.at(-1);
+    };
+    const first = await run('{', '["max_tokens"]');
+    assert.match(first.prompt_cache_key, /^stpc-/);
+    assert.equal(first.max_output_tokens, undefined);
+    assert.equal((await run('{', '')).prompt_cache_key, first.prompt_cache_key);
+    assert.equal((await run('{', '["prompt_cache_key"]')).prompt_cache_key, undefined);
+    assert.equal((await run('{', '', false)).prompt_cache_key, undefined);
+    assert.equal((await run('{"prompt_cache_key":"user"}', '[')).prompt_cache_key, 'user');
+    transport.close();
 });

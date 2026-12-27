@@ -1,7 +1,7 @@
 import { createEngine, DEFAULTS, optionsFor } from './engine.js';
 import { bindPresetRandom, randomScope } from './fixed-random.js';
 import { parseUsage } from './usage.js';
-import { installTransport } from './transport.js';
+import { installTransport, isGpt } from './transport.js';
 
 const MODULE = 'hiyashi_cache';
 const FOLDER = 'third-party/' + new URL('.', import.meta.url).pathname.split('/').at(-2);
@@ -39,7 +39,7 @@ function identity(provider) {
 function explain(code) {
     const { t } = context();
     const text = {
-        server: t`Install the ST Prompt Cache server plugin and restart SillyTavern for GPT Responses.`,
+        custom: t`Use Custom for GPT Responses on this version of SillyTavern.`,
         connection: t`Check your active SillyTavern connection and saved key, then try again.`,
         url: t`Check the API root and use HTTPS.`,
         changed: t`The connection changed. Send the message again.`,
@@ -84,7 +84,8 @@ function draw(result, model, status) {
     field('prefix').textContent = value == null ? '—' : (value * 100).toFixed(1) + '%';
     field('meter').value = (value || 0) * 100;
     field('points').textContent = result?.points?.map(i => '#' + (i + 1)).join(' · ') || '—';
-    field('action').textContent = text[result?.action] || '';
+    const protocol = result?.policy === 'gpt' && isGpt(model) && result.action !== 'gptPoints' ? 'Responses · ' : '';
+    field('action').textContent = protocol + (text[result?.action] || '');
     field('warning').hidden = !result?.yamlInvalid || result?.action === 'invalid';
     field('warning').textContent = field('warning').hidden ? '' : text.invalid;
 }

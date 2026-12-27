@@ -1,12 +1,12 @@
 # ST Prompt Cache
 
-SillyTavern 聊天补全扩展，为 Claude、GPT 和 DeepSeek 处理提示词缓存。安装在酒馆中，随页面加载。无需额外启动 Node 进程、网关或监听端口。
+SillyTavern 聊天补全扩展，为 Claude、GPT 和 DeepSeek 处理提示词缓存。**只需安装这一个前端扩展**。GPT Responses 复用酒馆已有连接，无需另填密钥、安装服务端插件或启动网关。
 
-[下载 v1.0.1](https://github.com/Hiyashinw/ST-PromptCache/releases/tag/v1.0.1) · [实测记录](docs/benchmark.md) · [协议与隐私](docs/compatibility.md) · [MIT](LICENSE)
+[下载 v1.1.0](https://github.com/Hiyashinw/ST-PromptCache/releases/tag/v1.1.0) · [实测记录](docs/benchmark.md) · [协议与隐私](docs/compatibility.md) · [MIT](LICENSE)
 
 ## 安装
 
-1. 建议使用 SillyTavern **1.20.1 或更新版本**。打开「扩展 → 安装扩展」，粘贴下面的仓库地址。
+1. 建议使用 SillyTavern **1.20.1**。打开「扩展 → 安装扩展」，粘贴下面的仓库地址。
 2. 刷新页面，展开「扩展 → ST Prompt Cache」，确认「启用提示词缓存」和「固定随机」已勾选。
 3. 在酒馆 API 连接中填写服务商地址。使用过旧版网关时，请将原先的本地地址换回服务商的 API 根地址。
 
@@ -16,32 +16,30 @@ https://github.com/Hiyashinw/ST-PromptCache
 
 离线安装可将 Release 中的 ZIP 解压到酒馆根目录的 `public/scripts/extensions/third-party/`，确认 `ST-PromptCache/manifest.json` 只嵌套一层。两种安装方式任选其一。
 
-### GPT 首次安装或从 v1.0.0 升级
+### 从旧版升级
 
-GPT 直接使用酒馆当前保存的连接。**不用在扩展里添加密钥**。酒馆内置聊天补全路由固定追加 `/chat/completions`，因此 GPT 的 `/responses` 由随包提供的服务端插件发送。它和酒馆运行在同一个进程。只用 Claude 或 DeepSeek 可以跳过本节。
+在酒馆内更新扩展后刷新页面即可。如果仍提示安装服务端插件，强制刷新页面并检查扩展版本是否为 **1.1.0**。手动解压安装时请替换旧扩展文件夹，避免保留旧安装脚本。
 
-1. 更新扩展后关闭酒馆。找到含 `manifest.json` 的 `ST-PromptCache` 文件夹。默认个人安装位置为 `data/default-user/extensions/ST-PromptCache/`，全局安装位置为 `public/scripts/extensions/third-party/ST-PromptCache/`。
-2. 确认酒馆根目录的 `plugins` 中只有可信插件。Windows 双击扩展文件夹中的 **`Install-GPT.cmd`** 并确认，其他平台在该文件夹运行 `node install-server.mjs --enable`。脚本备份并修改默认 `config.yaml` 中的 `enableServerPlugins`，将随附文件复制到 `plugins/st-prompt-cache.mjs`。如果尚未开启且发现其他插件，脚本会停止，避免一起启用未知代码。
-3. 重启酒馆，刷新页面。在酒馆原有的「API 连接」里选好连接、密钥和 GPT 模型即可。后续切换密钥无需重装。若刚切换连接，请等设置保存后再生成。
-
-手动安装时，将扩展里的 `server/st-prompt-cache.mjs` 复制到酒馆根目录的 `plugins/`，在实际使用的配置文件中设置 `enableServerPlugins: true`，重启酒馆。使用自定义配置路径或托管酒馆时请由服务器管理员操作。无需启用 `allowKeysExposure`。卸载时删除该服务端文件并重启，如没有其他服务端插件可将开关复原。
+如果曾经为 v1.0.1 **单独安装**过 `plugins/st-prompt-cache.mjs`，新版已经不再调用它。建议关闭酒馆后移走这个旧文件，再启动酒馆。仅在没有其他服务端插件依赖时，才需要考虑把 `enableServerPlugins` 恢复为原值。未安装过该文件的用户可以跳过这一步。
 
 ## 连接方式
 
 | 模型 | 酒馆连接 | 建议 |
 | --- | --- | --- |
 | Claude | 聊天补全 → Claude | 开启系统提示词。使用兼容服务商时在酒馆的反向代理设置填其带 `/v1` 的根地址和密钥。 |
-| GPT | 聊天补全 → 自定义、OpenAI 或 OpenRouter | 按上节安装一次服务端组件。选用酒馆已保存的连接，每次生成设置为 1 个回复。 |
+| GPT | 聊天补全 → 自定义、OpenAI 或 OpenRouter | 使用酒馆当前连接，回复数设为 1。1.18.0 请使用「自定义」。 |
 | DeepSeek | 聊天补全 → 自定义或 DeepSeek | 使用原有酒馆连接。服务商自动复用相同前缀。 |
 
-**GPT 使用 Responses API。** 在上述连接中，名称以 `gpt` 开头的模型，包括 `openai/gpt-…`，会使用当前连接的 `/responses` 端点。请确认上游支持此端点。未安装服务端插件时会明确提示，不会改发聊天补全或尝试旧版域名密钥。
+**GPT 使用 Responses API。** 模型名以 `gpt` 开头时，包括 `openai/gpt-…`，扩展会自动使用当前服务商的 `/responses` 端点。自定义连接中请填写正常的 API 根地址，例如 `https://example.org/v1`。模型列表和连接检测仍使用酒馆原有设置。生成时可在扩展面板看到 `Responses`。
+
+若生成时报 HTTP 404，请确认服务商提供该模型的 Responses 接口，并检查 API 根路径。浏览器中看到酒馆本机的 `/api/backends/chat-completions/generate` 属于正常现象。酒馆负责向上游发送请求。失败时扩展不会自行重试收费请求。
 
 ### GPT 长对话
 
 - 默认按会话发送稳定的缓存键。GPT-5 及以上把开头第一条 system 消息按 developer 发送，可在「缓存设置」中关闭。正文和消息顺序保持一致。
 - 对会给最新发言添加临时模板的预设，可以勾选 **保留 GPT 近期消息格式**。只在会话追加且原消息未编辑时复用已发送的近期格式。最多保留 8 轮，可能让旧的临时指令继续出现，因此默认关闭。动态世界书、会变化的指令或依靠历史重写的预设请先确认效果。
 - 显式 GPT 断点默认关闭。仅在上游明确支持时开启。测试所用 `gpt-6.2-sol` 会拒绝这个字段，保持关闭即可。
-- 从 Chat Completions 迁移时，检查连接的「附加参数」。遇到 YAML 错误请先移除错误行。使用酒馆的密钥选择器或托管连接的鉴权设置。附加请求头 YAML 不会透传给 GPT。
+- 从 Chat Completions 迁移时，检查连接的「附加参数」。某个 YAML 字段解析失败时，面板会提示检查，GPT 仍会使用其余有效的请求体参数。使用酒馆的密钥选择器或托管连接的鉴权设置。附加请求头 YAML 不会透传给 GPT。
 
 ### Claude 缓存断点
 
